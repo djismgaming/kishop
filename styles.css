@@ -1039,6 +1039,64 @@ h1, h2, h3, h4, h5, h6 {
   text-decoration: line-through;
 }
 
+/* Dense-rows layout (issue #33, Option A) — phone-only structure. On desktop
+   the row wrapper is transparent to layout (display: contents) and the
+   summary button is hidden, so the card renders exactly as before. The media
+   query further down activates the dense rows below 600px. */
+.list-item-row {
+  display: contents;
+}
+
+.list-item-row__summary {
+  display: none;
+}
+
+/* --------------------------------------------------------------------------
+   9b. Undo Snackbar (dense-rows deletes, issue #33)
+   -------------------------------------------------------------------------- */
+
+.undo-snackbar {
+  position: fixed;
+  left: 50%;
+  bottom: calc(160px + env(safe-area-inset-bottom, 0));
+  transform: translateX(-50%);
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-3);
+  max-width: calc(100% - 2rem);
+  padding: var(--spacing-1) var(--spacing-2) var(--spacing-1) var(--spacing-4);
+  background: var(--on-surface);
+  color: var(--surface);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-lg);
+  font-size: 0.875rem;
+}
+
+.undo-snackbar.hidden {
+  display: none;
+}
+
+.undo-snackbar__message {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.undo-snackbar__action {
+  border: none;
+  background: transparent;
+  color: var(--primary-fixed);
+  font-family: var(--font-body);
+  font-weight: 700;
+  font-size: 0.875rem;
+  min-height: 40px;
+  padding: 0 var(--spacing-3);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
 /* --------------------------------------------------------------------------
    10. Floating Quick Add Bar
    -------------------------------------------------------------------------- */
@@ -1304,19 +1362,253 @@ h1, h2, h3, h4, h5, h6 {
   }
 }
 
-/* Portrait phones (< 600px wide): the qty/delete buttons on the right used to
-   squeeze the item name, clipping long names. Drop the actions onto their own
-   row below the name so it gets the full width. Landscape (>= 600px) is
-   unaffected and keeps the buttons inline on the right. */
+/* Portrait phones (< 600px wide): dense single-line rows (issue #33,
+   Option A). Each item is a ~56px row — checkbox, name (ellipsis), xN qty
+   badge, faint edit glyph — with 1px separators and no card chrome. Tap the
+   row to expand an inline edit panel (name, qty stepper, delete); swipe left
+   or long-press to delete with an undo snackbar (gestures live in app.js).
+   This supersedes the PR #32 wrapped-actions fix, which doubled every
+   card's height. Landscape (>= 600px) keeps the desktop card untouched. */
 @media (max-width: 600px) {
-  .list-item-card:has(> .list-item-card__actions) {
-    flex-wrap: wrap;
+  #active-items-list,
+  #completed-items-list {
+    gap: 0;
   }
 
-  .list-item-card__actions {
-    flex-basis: 100%;
+  #active-items-list .list-item-card,
+  #completed-items-list .list-item-card {
+    position: relative;
+    display: block;
+    padding: 0;
+    margin-left: 0;
+    background: transparent;
+    border-radius: 0;
+    border-bottom: 1px solid var(--surface-container);
+    overflow: hidden;
+  }
+
+  #active-items-list .list-item-card:last-child,
+  #completed-items-list .list-item-card:last-child {
+    border-bottom: none;
+  }
+
+  #active-items-list .list-item-card:hover,
+  #completed-items-list .list-item-card:hover {
+    transform: none;
+    background: transparent;
+  }
+
+  #active-items-list .list-item-card__indicator,
+  #completed-items-list .list-item-card__indicator {
+    display: none;
+  }
+
+  /* Swipe-to-delete reveal layer (shown while dragging, see app.js). */
+  #active-items-list .list-item-card::before,
+  #completed-items-list .list-item-card::before {
+    content: 'delete';
+    font-family: 'Material Symbols Outlined';
+    position: absolute;
+    inset: 0;
+    display: none;
+    align-items: center;
     justify-content: flex-end;
-    margin-top: var(--spacing-2);
+    padding-right: var(--spacing-6);
+    background: var(--error-container);
+    color: var(--on-error-container);
+    font-size: 20px;
+  }
+
+  #active-items-list .list-item-card--swiping::before,
+  #completed-items-list .list-item-card--swiping::before {
+    display: flex;
+  }
+
+  /* The swipe surface: everything that slides with the row. Opaque so the
+     reveal layer only shows where the row has moved away from. */
+  #active-items-list .list-item-row,
+  #completed-items-list .list-item-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--spacing-3);
+    min-height: 56px;
+    padding: 0 var(--spacing-3);
+    background: var(--surface);
+    touch-action: pan-y;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  /* Checkbox: 24px visual, 44px effective hit area (negative margin keeps
+     the visual rhythm of the row). */
+  #active-items-list .col-check,
+  #completed-items-list .col-check {
+    min-width: 44px;
+    min-height: 44px;
+    margin: 0 -10px;
+    justify-content: center;
+  }
+
+  /* Resting row: name (ellipsis), qty badge, edit glyph. The button spans
+     the full 56px row height, so the whole row is the tap target. */
+  .list-item-row__summary {
+    display: flex;
+    align-items: stretch;
+    gap: var(--spacing-3);
+    flex: 1;
+    min-width: 0;
+    min-height: 56px;
+    padding: 0;
+    border: none;
+    background: transparent;
+    font-family: inherit;
+    color: var(--on-surface);
+    text-align: left;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .list-item-row__name {
+    flex: 1;
+    min-width: 0;
+    align-self: center;
+    font-family: var(--font-headline);
+    font-size: 0.9375rem;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .list-item-row__qty {
+    align-self: center;
+    flex-shrink: 0;
+    font-family: var(--font-headline);
+    font-weight: 700;
+    font-size: 0.8125rem;
+    background: var(--surface-container);
+    border-radius: var(--radius-full);
+    padding: 2px 10px;
+    color: var(--on-surface-variant);
+  }
+
+  .list-item-row__edit {
+    align-self: center;
+    flex-shrink: 0;
+    font-size: 20px;
+    opacity: 0.45;
+  }
+
+  /* Completed rows read as done. The whole-card dimming from the base rule
+     would dim the interactive edit panel too, so undo it here and dim only
+     the resting row. */
+  #active-items-list .list-item-card--completed,
+  #completed-items-list .list-item-card--completed {
+    opacity: 1;
+    filter: none;
+  }
+
+  #active-items-list .list-item-card--completed .list-item-row,
+  #completed-items-list .list-item-card--completed .list-item-row {
+    opacity: 0.6;
+    filter: grayscale(0.5);
+  }
+
+  #active-items-list .list-item-card--completed .list-item-row__name,
+  #completed-items-list .list-item-card--completed .list-item-row__name {
+    text-decoration: line-through;
+  }
+
+  /* Expanded: inline edit panel (name input, qty stepper, delete) below the
+     row. Content/actions are hidden at rest and take a full-width wrapped
+     row when the card carries --expanded. */
+  #active-items-list .list-item-card__content,
+  #completed-items-list .list-item-card__content {
+    display: none;
+  }
+
+  #active-items-list .list-item-card__actions,
+  #completed-items-list .list-item-card__actions {
+    display: none;
+  }
+
+  #active-items-list .list-item-card--expanded .list-item-card__content,
+  #completed-items-list .list-item-card--expanded .list-item-card__content {
+    display: block;
+    flex-basis: 100%;
+    padding-bottom: var(--spacing-2);
+  }
+
+  #active-items-list .list-item-card--expanded .list-item-card__header,
+  #completed-items-list .list-item-card--expanded .list-item-card__header {
+    margin-bottom: 0;
+  }
+
+  #active-items-list .list-item-card--expanded .list-item-card__name-input,
+  #completed-items-list .list-item-card--expanded .list-item-card__name-input {
+    font-size: 0.9375rem;
+    background: var(--surface-container);
+    border-color: transparent;
+    padding: var(--spacing-2) var(--spacing-3);
+  }
+
+  #active-items-list .list-item-card--expanded .list-item-card__actions,
+  #completed-items-list .list-item-card--expanded .list-item-card__actions {
+    display: flex;
+    flex-basis: 100%;
+    align-items: center;
+    justify-content: space-between;
+    margin-top: 0;
+  }
+
+  /* Touch targets in the panel: >= 32px visual, >= 44px effective hit area
+     via invisible extenders. */
+  #active-items-list .list-item-card__qty-btn,
+  #completed-items-list .list-item-card__qty-btn {
+    position: relative;
+    width: 32px;
+    height: 32px;
+    min-width: 32px;
+  }
+
+  #active-items-list .list-item-card__qty-btn::after,
+  #completed-items-list .list-item-card__qty-btn::after {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    width: 44px;
+    height: 44px;
+  }
+
+  #active-items-list .list-item-card__delete,
+  #completed-items-list .list-item-card__delete {
+    position: relative;
+  }
+
+  #active-items-list .list-item-card__delete::after,
+  #completed-items-list .list-item-card__delete::after {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    width: 44px;
+    height: 44px;
+  }
+}
+
+/* High contrast on phones: keep row separators legible. The generic
+   card-border rule would double up with the separator, so swap it for a
+   stronger bottom border. Desktop keeps its all-sides border. */
+@media (max-width: 600px) and (prefers-contrast: high) {
+  #active-items-list .list-item-card,
+  #completed-items-list .list-item-card {
+    border: none;
+    border-bottom: 1px solid var(--outline);
   }
 }
 

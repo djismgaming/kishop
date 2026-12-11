@@ -736,6 +736,268 @@ function renderRecentItems() {
 }
 
 // ==========================================================================
+// Mobile dense rows (issue #33, Option A)
+//
+// On phones (<= 600px) each item renders as a single ~56px row: checkbox,
+// name (ellipsis), xN qty badge, faint edit glyph. Tap the row to expand an
+// inline edit panel (name, qty stepper, delete); swipe left or long-press to
+// delete with an undo snackbar.
+//
+// Every mutation re-renders the whole list (innerHTML + append), so the UI
+// state that must survive a re-render — expanded rows, in-progress name
+// edits, focus — lives here, keyed by the item object itself. Item objects
+// persist across renders (even before the server assigns an id), which is
+// what makes the state rebuild-safe. A full re-render discards any in-flight
+// swipe gesture along with its element; that is acceptable because renders
+// are only triggered by user actions elsewhere, and gesture state is
+// intentionally transient.
+// ==========================================================================
+
+const SWIPE_DELETE_THRESHOLD = 72; // px of leftward travel that counts as delete
+const SWIPE_MIN_FRACTION = 0.25;   // ...or 25% of the row width, whichever is smaller
+const SWIPE_AXIS_SLOP = 10;        // px before we commit to an axis
+const LONG_PRESS_MS = 500;         // hold duration that triggers delete
+const UNDO_TIMEOUT_MS = 5000;      // how long the undo snackbar stays up
+
+const listItemUI = {
+  expandedItems: new Set(), // items whose edit panel is open
+  pendingFocus: null,       // { item, control } captured before a rebuild
+  itemToElement: new WeakMap(),
+};
+
+// Timestamp of the last swipe/long-press gesture end. The browser fires a
+// click right after a swipe releases; we use this window so that click does
+// not also toggle the row's edit panel, without leaving a sticky flag that
+// would swallow a later legitimate click (e.g. keyboard Enter).
+let lastRowGestureEnd = 0;
+const ROW_GESTURE_CLICK_GUARD_MS = 400;
+
+/** True when the dense-rows layout is active (phones only). */
+function isDenseRowsLayout() {
+  return typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+    ? window.matchMedia('(max-width: 600px)').matches
+    : false;
+}
+
+/**
+ * Decide what a finished horizontal drag means.
+ * @param {number} dx - horizontal travel in px (negative = leftwards)
+ * @param {number} dy - vertical travel in px
+ * @param {number} rowWidth - rendered width of the row
+ * @returns {'delete'|'cancel'|'scroll'}
+ */
+function swipeAction(dx, dy, rowWidth) {
+  if (Math.abs(dy) > Math.abs(dx)) return 'scroll';
+  // Unknown/zero width falls back to the plain px threshold.
+  const fractionThreshold = rowWidth > 0 ? rowWidth * SWIPE_MIN_FRACTION : Infinity;
+  const threshold = Math.min(SWIPE_DELETE_THRESHOLD, fractionThreshold);
+  return dx <= -threshold ? 'delete' : 'cancel';
+}
+
+// --- expanded-state tracking ----------------------------------------------
+
+function isListItemExpanded(item) {
+  return listItemUI.expandedItems.has(item);
+}
+
+function setListItemExpanded(item, expanded) {
+  if (expanded) {
+    listItemUI.expandedItems.add(item);
+  } else {
+    listItemUI.expandedItems.delete(item);
+  }
+  return isListItemExpanded(item);
+}
+
+function clearListItemExpandedState() {
+  listItemUI.expandedItems.clear();
+  listItemUI.pendingFocus = null;
+}
+
+// --- undo bookkeeping -------------------------------------------------------
+
+let pendingUndo = null; // { onUndo, timer }
+
+function setPendingUndo(onUndo, timer) {
+  clearPendingUndo();
+  pendingUndo = { onUndo, timer };
+}
+
+function takePendingUndo() {
+  const entry = pendingUndo;
+  pendingUndo = null;
+  return entry;
+}
+
+function clearPendingUndo() {
+  if (pendingUndo) {
+    clearTimeout(pendingUndo.timer);
+    pendingUndo = null;
+  }
+}
+
+// --- undo snackbar ----------------------------------------------------------
+
+function ensureUndoSnackbar() {
+  let el = document.getElementById('undo-snackbar');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'undo-snackbar';
+    el.className = 'undo-snackbar hidden';
+    el.setAttribute('role', 'status');
+    el.innerHTML = '<span class="undo-snackbar__message"></span>' +
+      '<button type="button" class="undo-snackbar__action">Undo</button>';
+    el.querySelector('.undo-snackbar__action').addEventListener('click', () => {
+      const entry = takePendingUndo();
+      hideUndoSnackbar();
+      if (entry) entry.onUndo();
+    });
+    document.body.appendChild(el);
+  }
+  return el;
+}
+
+function showUndoSnackbar(message, onUndo) {
+  const el = ensureUndoSnackbar();
+  el.querySelector('.undo-snackbar__message').textContent = message;
+  el.classList.remove('hidden');
+  const timer = setTimeout(() => {
+    clearPendingUndo();
+    hideUndoSnackbar();
+  }, UNDO_TIMEOUT_MS);
+  setPendingUndo(onUndo, timer);
+}
+
+function hideUndoSnackbar() {
+  const el = document.getElementById('undo-snackbar');
+  if (el) el.classList.add('hidden');
+}
+
+// --- delete with undo -------------------------------------------------------
+
+/**
+ * Delete a list item optimistically and offer an undo that re-creates it.
+ * Used by swipe-left, long-press, and the expanded panel's delete button on
+ * phones; the desktop card keeps its immediate delete.
+ * @param {object} item - list item to delete
+ */
+function deleteListItemWithUndo(item) {
+  if (!item || item.saving) return;
+  const index = appData.listItems.indexOf(item);
+  if (index === -1) return;
+
+  const snapshot = { name: item.name, quantity: item.quantity, completed: !!item.completed };
+  appData.listItems.splice(index, 1);
+  setListItemExpanded(item, false);
+
+  renderActiveItems();
+  renderCompletedItems();
+
+  if (item.id) {
+    deleteListItem(item.id);
+  }
+
+  const label = (snapshot.name || '').trim() || 'Item';
+  showUndoSnackbar(`Deleted "${label}"`, () => restoreListItem(snapshot, index));
+}
+
+/**
+ * Re-create a deleted item (undo path). The server assigns a fresh id and
+ * appends to the end, so we re-insert locally at the original position for
+ * UX; a later reload settles the order.
+ * @param {{name: string, quantity: string, completed: boolean}} snapshot
+ * @param {number} index - position to re-insert at
+ */
+function restoreListItem(snapshot, index) {
+  const item = {
+    name: snapshot.name || '',
+    quantity: snapshot.quantity || '1',
+    completed: false,
+    price: ''
+  };
+  appData.listItems.splice(Math.min(index, appData.listItems.length), 0, item);
+  renderActiveItems();
+  renderCompletedItems();
+
+  fetch(`${API_BASE}/list-items`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: item.name, quantity: item.quantity })
+  }).then(async response => {
+    if (!response.ok) throw new Error('Failed to restore item');
+    const data = await response.json();
+    item.id = data.id;
+    if (snapshot.completed && item.id) {
+      item.completed = true;
+      return fetch(`${API_BASE}/list-items/${item.id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ completed: true })
+      });
+    }
+  }).then(() => {
+    renderActiveItems();
+    renderCompletedItems();
+  }).catch(e => console.error('Error restoring list item:', e));
+}
+
+// --- focus restoration across full re-renders -------------------------------
+
+/**
+ * Remember which control inside the shopping list had focus (name input,
+ * qty button, checkbox, ...) before a rebuild wipes it, so the rebuilt list
+ * can put focus back on the equivalent control. Called at the top of each
+ * list render.
+ */
+function captureShoppingListFocus() {
+  const active = document.activeElement;
+  if (!active || typeof active.closest !== 'function') return;
+  const card = active.closest('#active-items-list .list-item-card, #completed-items-list .list-item-card');
+  if (!card || !card._listItem) return;
+  listItemUI.pendingFocus = { item: card._listItem, control: listControlKey(active) };
+}
+
+/** Map a focused element to a stable key for its control. */
+function listControlKey(el) {
+  if (el.classList.contains('list-item-card__name-input')) return 'name';
+  if (el.classList.contains('list-item-card__qty-btn')) return 'qty:' + (el.dataset.action || '');
+  if (el.classList.contains('list-item-card__delete')) return 'delete';
+  if (el.classList.contains('list-item-card__checkbox')) return 'checkbox';
+  if (el.classList.contains('list-item-row__summary')) return 'summary';
+  return null;
+}
+
+const LIST_CONTROL_SELECTORS = {
+  'name': '.list-item-card__name-input',
+  'qty:decrease': '.list-item-card__qty-btn[data-action="decrease"]',
+  'qty:increase': '.list-item-card__qty-btn[data-action="increase"]',
+  'delete': '.list-item-card__delete',
+  'checkbox': '.list-item-card__checkbox',
+  'summary': '.list-item-row__summary',
+};
+
+/**
+ * Put focus back into the (freshly rebuilt) control of the item that had it
+ * before the rebuild — name inputs get the cursor at the end. Called after
+ * each list render; a no-op when the control or item is gone.
+ */
+function restoreShoppingListFocus() {
+  const pending = listItemUI.pendingFocus;
+  listItemUI.pendingFocus = null;
+  if (!pending || !pending.control) return;
+  const el = listItemUI.itemToElement.get(pending.item);
+  if (!el || !el.isConnected) return;
+  const selector = LIST_CONTROL_SELECTORS[pending.control];
+  const target = selector && el.querySelector(selector);
+  if (!target || target === document.activeElement) return;
+  target.focus();
+  if (pending.control === 'name') {
+    const end = target.value.length;
+    if (target.setSelectionRange) target.setSelectionRange(end, end);
+  }
+}
+
+// ==========================================================================
 // Render Functions - Shopping List
 // ==========================================================================
 
@@ -748,30 +1010,44 @@ function createListItemElement(item, index) {
 
   const name = item.name || 'Item name';
   const quantity = parseInt(item.quantity) || 1;
+  const expanded = isListItemExpanded(item);
+  if (expanded) div.classList.add('list-item-card--expanded');
+  listItemUI.itemToElement.set(item, div);
+  div._listItem = item; // lets focus capture map a focused element back to its item
 
+  // The .list-item-row wrapper is `display: contents` on desktop (invisible
+  // to layout) and the swipe surface on phones; the summary button only
+  // exists in the dense-rows layout (hidden via CSS elsewhere).
   div.innerHTML = `
     <div class="list-item-card__indicator ${getItemImpactClass(impact)}"></div>
-    <div class="col-check">
-      <input type="checkbox" class="list-item-card__checkbox" aria-label="Toggle complete" ${item.completed ? 'checked' : ''}>
-    </div>
-    <div class="list-item-card__content">
-      <div class="list-item-card__header">
-        <input type="text" class="list-item-card__name-input" value="${escapeHTML(name)}" placeholder="Item name"/>
+    <div class="list-item-row">
+      <div class="col-check">
+        <input type="checkbox" class="list-item-card__checkbox" aria-label="Toggle complete" ${item.completed ? 'checked' : ''}>
       </div>
-    </div>
-    <div class="list-item-card__actions">
-      <div class="list-item-card__qty-controls">
-        <button class="list-item-card__qty-btn" data-action="decrease" aria-label="Decrease quantity">
-          <span class="material-symbols-outlined">remove</span>
-        </button>
-        <span class="list-item-card__qty-value">${quantity}</span>
-        <button class="list-item-card__qty-btn" data-action="increase" aria-label="Increase quantity">
-          <span class="material-symbols-outlined">add</span>
-        </button>
-      </div>
-      <button class="list-item-card__delete" aria-label="Delete item" ${item.completed ? 'disabled' : ''}>
-        <span class="material-symbols-outlined">delete</span>
+      <button type="button" class="list-item-row__summary" aria-expanded="${expanded}">
+        <span class="list-item-row__name">${escapeHTML(name)}</span>
+        <span class="list-item-row__qty" aria-hidden="true">×${quantity}</span>
+        <span class="material-symbols-outlined list-item-row__edit" aria-hidden="true">edit</span>
       </button>
+      <div class="list-item-card__content">
+        <div class="list-item-card__header">
+          <input type="text" class="list-item-card__name-input" value="${escapeHTML(name)}" placeholder="Item name" aria-label="Item name"/>
+        </div>
+      </div>
+      <div class="list-item-card__actions">
+        <div class="list-item-card__qty-controls">
+          <button class="list-item-card__qty-btn" data-action="decrease" aria-label="Decrease quantity">
+            <span class="material-symbols-outlined">remove</span>
+          </button>
+          <span class="list-item-card__qty-value">${quantity}</span>
+          <button class="list-item-card__qty-btn" data-action="increase" aria-label="Increase quantity">
+            <span class="material-symbols-outlined">add</span>
+          </button>
+        </div>
+        <button class="list-item-card__delete" aria-label="Delete item" ${item.completed ? 'disabled' : ''}>
+          <span class="material-symbols-outlined">delete</span>
+        </button>
+      </div>
     </div>
   `;
 
@@ -781,12 +1057,46 @@ function createListItemElement(item, index) {
     toggleListItemComplete(item.id);
   });
 
+  const summaryBtn = div.querySelector('.list-item-row__summary');
   const nameInput = div.querySelector('.list-item-card__name-input');
-  nameInput.addEventListener('change', (e) => {
-    item.name = e.target.value;
-    saveListItem(index, 'name', item.name);
+  const summaryName = div.querySelector('.list-item-row__name');
+
+  // Tap (or Enter/Space, it's a button) toggles the inline edit panel. The
+  // class/aria state is applied in place — no re-render, so no flicker.
+  summaryBtn.addEventListener('click', () => {
+    if (Date.now() - lastRowGestureEnd < ROW_GESTURE_CLICK_GUARD_MS) {
+      return; // trailing click of a swipe/long-press, not a real tap
+    }
+    const nowExpanded = setListItemExpanded(item, !isListItemExpanded(item));
+    div.classList.toggle('list-item-card--expanded', nowExpanded);
+    summaryBtn.setAttribute('aria-expanded', String(nowExpanded));
+    if (nowExpanded && isDenseRowsLayout()) {
+      nameInput.focus();
+      const end = nameInput.value.length;
+      if (nameInput.setSelectionRange) nameInput.setSelectionRange(end, end);
+    }
   });
 
+  // Keep the draft on the item as the user types: if any other mutation
+  // triggers a full re-render mid-edit, the rebuilt input comes back with
+  // the draft intact instead of losing it.
+  nameInput.addEventListener('input', () => {
+    item.name = nameInput.value;
+    if (summaryName) summaryName.textContent = nameInput.value;
+  });
+  nameInput.addEventListener('change', () => {
+    // Look the index up at save time: a rebuild may have shifted positions.
+    const currentIndex = appData.listItems.indexOf(item);
+    if (currentIndex !== -1) saveListItem(currentIndex, 'name', item.name);
+  });
+  nameInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      setListItemExpanded(item, false);
+      div.classList.remove('list-item-card--expanded');
+      summaryBtn.setAttribute('aria-expanded', 'false');
+      summaryBtn.focus();
+    }
+  });
 
   // Quantity buttons
   const qtyButtons = div.querySelectorAll('.list-item-card__qty-btn');
@@ -812,6 +1122,12 @@ function createListItemElement(item, index) {
   const deleteBtn = div.querySelector('.list-item-card__delete');
   deleteBtn.addEventListener('click', () => {
     if (item.saving) return;
+    if (isDenseRowsLayout()) {
+      // Phone: the panel's delete goes through the undo snackbar, same as
+      // swipe/long-press. Desktop keeps the immediate delete below.
+      deleteListItemWithUndo(item);
+      return;
+    }
     const itemId = item.id;
     appData.listItems.splice(index, 1);
     if (itemId) {
@@ -821,7 +1137,115 @@ function createListItemElement(item, index) {
     renderCompletedItems();
   });
 
+  attachRowGestures(div, item);
+
   return div;
+}
+
+/**
+ * Swipe-left-to-delete and long-press-to-delete for the dense-rows layout.
+ * Pointer events with a vertical-scroll escape hatch (`touch-action: pan-y`
+ * in CSS). Bound per row; a full-list re-render discards the element and any
+ * in-flight gesture with it.
+ * @param {HTMLElement} cardEl - the .list-item-card element
+ * @param {object} item - the list item this row represents
+ */
+function attachRowGestures(cardEl, item) {
+  const rowEl = cardEl.querySelector('.list-item-row');
+  if (!rowEl || !isDenseRowsLayout()) return;
+
+  let pointerId = null;
+  let startX = 0;
+  let startY = 0;
+  let dx = 0;
+  let dy = 0;
+  let decided = false;   // axis committed
+  let swiping = false;   // horizontal drag in progress
+  let longPressTimer = null;
+
+  const clearLongPress = () => {
+    if (longPressTimer) {
+      clearTimeout(longPressTimer);
+      longPressTimer = null;
+    }
+  };
+
+  const resetTransform = (animated) => {
+    rowEl.style.transition = animated ? 'transform 150ms ease' : '';
+    rowEl.style.transform = '';
+    cardEl.classList.remove('list-item-card--swiping');
+    if (animated) {
+      setTimeout(() => { rowEl.style.transition = ''; }, 160);
+    }
+  };
+
+  rowEl.addEventListener('pointerdown', (e) => {
+    if (e.button !== undefined && e.button !== 0) return;
+    if (e.target.closest('.col-check')) return; // checkbox keeps its native tap target
+    pointerId = e.pointerId;
+    startX = e.clientX;
+    startY = e.clientY;
+    dx = 0;
+    dy = 0;
+    decided = false;
+    swiping = false;
+    clearLongPress();
+    longPressTimer = setTimeout(() => {
+      longPressTimer = null;
+      if (!swiping && pointerId !== null) {
+        lastRowGestureEnd = Date.now();
+        pointerId = null;
+        if (typeof navigator !== 'undefined' && navigator.vibrate) {
+          try { navigator.vibrate(30); } catch (err) { /* no haptics */ }
+        }
+        deleteListItemWithUndo(item);
+      }
+    }, LONG_PRESS_MS);
+  });
+
+  rowEl.addEventListener('pointermove', (e) => {
+    if (pointerId === null || e.pointerId !== pointerId) return;
+    dx = e.clientX - startX;
+    dy = e.clientY - startY;
+
+    if (!decided) {
+      if (Math.abs(dx) < SWIPE_AXIS_SLOP && Math.abs(dy) < SWIPE_AXIS_SLOP) return;
+      decided = true;
+      clearLongPress();
+      swiping = Math.abs(dx) > Math.abs(dy);
+      if (!swiping) {
+        pointerId = null; // vertical gesture: let the page scroll take over
+        return;
+      }
+      if (rowEl.setPointerCapture) {
+        try { rowEl.setPointerCapture(e.pointerId); } catch (err) { /* already gone */ }
+      }
+    }
+
+    if (swiping) {
+      cardEl.classList.add('list-item-card--swiping');
+      rowEl.style.transform = `translateX(${Math.min(0, dx)}px)`;
+    }
+  });
+
+  const endGesture = (e) => {
+    clearLongPress();
+    if (pointerId === null || (e && e.pointerId !== undefined && e.pointerId !== pointerId)) return;
+    pointerId = null;
+    if (!swiping) return;
+    swiping = false;
+    lastRowGestureEnd = Date.now();
+    const action = swipeAction(dx, dy, rowEl.offsetWidth);
+    if (action === 'delete') {
+      resetTransform(false);
+      deleteListItemWithUndo(item);
+    } else {
+      resetTransform(true);
+    }
+  };
+
+  rowEl.addEventListener('pointerup', endGesture);
+  rowEl.addEventListener('pointercancel', endGesture);
 }
 
 function renderActiveItems() {
@@ -831,6 +1255,8 @@ function renderActiveItems() {
   // Update count
   document.getElementById('active-count').textContent = active.length + ' ITEMS';
   
+  captureShoppingListFocus();
+
   if (active.length === 0) {
     container.innerHTML = `
       <div class="empty-state" style="text-align: center; padding: 40px 20px; color: var(--on-surface-variant);">
@@ -848,6 +1274,8 @@ function renderActiveItems() {
     const el = createListItemElement(item, originalIndex);
     container.appendChild(el);
   });
+
+  restoreShoppingListFocus();
 }
 
 function renderCompletedItems() {
@@ -857,8 +1285,11 @@ function renderCompletedItems() {
   const section = document.getElementById('completed-section');
   document.getElementById('completed-count').textContent = completed.length + ' ITEMS';
   
+  captureShoppingListFocus();
+
   if (completed.length === 0) {
     section.classList.add('hidden');
+    restoreShoppingListFocus();
     return;
   }
   
@@ -869,6 +1300,8 @@ function renderCompletedItems() {
     const el = createListItemElement(item, originalIndex);
     container.appendChild(el);
   });
+
+  restoreShoppingListFocus();
 }
 
 function toggleItemComplete(id) {
@@ -1313,5 +1746,19 @@ document.addEventListener('DOMContentLoaded', init);
 
 // Exported for unit tests only; has no effect in the browser.
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { parseMultiLineItems, addListItems };
+  module.exports = {
+    parseMultiLineItems,
+    addListItems,
+    // Dense-rows layout (issue #33) — interaction logic kept pure/testable
+    swipeAction,
+    isListItemExpanded,
+    setListItemExpanded,
+    clearListItemExpandedState,
+    setPendingUndo,
+    takePendingUndo,
+    clearPendingUndo,
+    createListItemElement,
+    LONG_PRESS_MS,
+    UNDO_TIMEOUT_MS
+  };
 }
