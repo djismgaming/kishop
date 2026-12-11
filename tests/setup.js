@@ -43,15 +43,29 @@ const dom = new JSDOM(`<!DOCTYPE html>
 </body>
 </html>`);
 
-global.document = dom.window.document;
-global.window = dom.window;
-global.localStorage = {
-  getItem: vi.fn(),
-  setItem: vi.fn(),
-  removeItem: vi.fn(),
-  clear: vi.fn()
-};
-global.fetch = vi.fn();
+// Vitest 5 (jsdom environment): document/window are getter-only on the
+// global, so define them instead of assigning.
+Object.defineProperty(globalThis, 'document', {
+  value: dom.window.document,
+  configurable: true
+});
+Object.defineProperty(globalThis, 'window', {
+  value: dom.window,
+  configurable: true
+});
+Object.defineProperty(globalThis, 'localStorage', {
+  value: {
+    getItem: vi.fn(),
+    setItem: vi.fn(),
+    removeItem: vi.fn(),
+    clear: vi.fn()
+  },
+  configurable: true
+});
+Object.defineProperty(globalThis, 'fetch', {
+  value: vi.fn(),
+  configurable: true
+});
 global.console = console;
 
 export default dom;

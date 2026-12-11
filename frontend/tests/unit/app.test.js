@@ -40,8 +40,10 @@ const dom = new JSDOM(`<!DOCTYPE html>
 </body>
 </html>`);
 
-global.document = dom.window.document;
-global.window = dom.window;
+// Vitest 5 (jsdom environment): document/window are getter-only on the
+// global, so define them instead of assigning.
+Object.defineProperty(globalThis, 'document', { value: dom.window.document, configurable: true });
+Object.defineProperty(globalThis, 'window', { value: dom.window, configurable: true });
 
 describe('formatCurrency', () => {
   it('should format positive numbers with $ prefix', () => {
@@ -325,10 +327,13 @@ describe('View Persistence', () => {
 
   it('should default to the budget tracker view when nothing is saved', () => {
     const store = {};
-    global.localStorage = {
-      getItem: (key) => (key in store ? store[key] : null),
-      setItem: (key, value) => { store[key] = String(value); }
-    };
+    Object.defineProperty(globalThis, 'localStorage', {
+      value: {
+        getItem: (key) => (key in store ? store[key] : null),
+        setItem: (key, value) => { store[key] = String(value); }
+      },
+      configurable: true
+    });
 
     let currentView = 'budget-tracker';
     const savedView = global.localStorage.getItem('kishop-view');
@@ -340,10 +345,13 @@ describe('View Persistence', () => {
 
   it('should stay on the shopping list view after a simulated refresh', () => {
     const store = { 'kishop-view': 'shopping-list' };
-    global.localStorage = {
-      getItem: (key) => (key in store ? store[key] : null),
-      setItem: (key, value) => { store[key] = String(value); }
-    };
+    Object.defineProperty(globalThis, 'localStorage', {
+      value: {
+        getItem: (key) => (key in store ? store[key] : null),
+        setItem: (key, value) => { store[key] = String(value); }
+      },
+      configurable: true
+    });
 
     let currentView = 'budget-tracker';
     const savedView = global.localStorage.getItem('kishop-view');
