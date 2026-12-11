@@ -1839,6 +1839,47 @@ h1, h2, h3, h4, h5, h6 {
   cursor: default;
 }
 
+/* Guest mode (issue #42) */
+.login-card__divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 20px 0 16px;
+  color: var(--on-surface-variant);
+  font-size: 0.85rem;
+}
+
+.login-card__divider::before,
+.login-card__divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--outline);
+}
+
+.login-card__guest {
+  width: 100%;
+  padding: 14px;
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--primary);
+  background: transparent;
+  border: 1px solid var(--primary);
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.login-card__guest:hover {
+  background: color-mix(in srgb, var(--primary) 8%, transparent);
+}
+
+.login-card__note {
+  margin: 12px 0 0;
+  text-align: center;
+  font-size: 0.8rem;
+  color: var(--on-surface-variant);
+}
+
 /* User Menu */
 .user-menu {
   position: relative;

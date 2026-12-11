@@ -35,6 +35,96 @@ let budgetDebounceTimer = null;
 // Authentication state
 let currentUser = null;
 
+// Guest mode state (issue #42): guests skip the account entirely and keep
+// their data in the browser's localStorage instead of the API.
+const GUEST_SESSION_KEY = 'kishop-guest-session';
+const GUEST_DATA_KEY = 'kishop-guest-data';
+let guestMode = false;
+let guestIdCounter = 0;
+
+function isGuestMode() {
+  return guestMode;
+}
+
+/** Generate a stable local id for guest-owned records. */
+function nextGuestId() {
+  guestIdCounter += 1;
+  return `guest-${Date.now().toString(36)}-${guestIdCounter}`;
+}
+
+/** Read the guest dataset from localStorage (or an empty one). */
+function loadGuestData() {
+  try {
+    const raw = localStorage.getItem(GUEST_DATA_KEY);
+    if (!raw) return { maxBudget: 0, items: [], listItems: [] };
+    const data = JSON.parse(raw);
+    return {
+      maxBudget: data.maxBudget || 0,
+      items: Array.isArray(data.items) ? data.items : [],
+      listItems: Array.isArray(data.listItems) ? data.listItems : []
+    };
+  } catch (e) {
+    console.error('Error reading guest data:', e);
+    return { maxBudget: 0, items: [], listItems: [] };
+  }
+}
+
+/** Persist the current in-memory data as the guest dataset. */
+function persistGuestData() {
+  if (!guestMode) return;
+  try {
+    localStorage.setItem(GUEST_DATA_KEY, JSON.stringify({
+      maxBudget: appData.maxBudget,
+      items: appData.items,
+      listItems: appData.listItems
+    }));
+  } catch (e) {
+    console.error('Error saving guest data:', e);
+  }
+}
+
+/** Enter guest mode: no account, data lives in localStorage. */
+async function enterGuestMode() {
+  guestMode = true;
+  try {
+    localStorage.setItem(GUEST_SESSION_KEY, 'true');
+  } catch (e) {
+    console.error('Error marking guest session:', e);
+  }
+
+  const guestData = loadGuestData();
+  appData.maxBudget = guestData.maxBudget;
+  appData.items = guestData.items;
+  appData.listItems = guestData.listItems;
+  appData.budgetLoaded = true;
+  appData.budgetLoadingError = null;
+
+  showAppView({ username: 'Guest', role: 'user', guest: true });
+
+  const heroBudgetInput = document.getElementById('hero-budget-input');
+  if (heroBudgetInput && appData.maxBudget) {
+    heroBudgetInput.value = parseFloat(appData.maxBudget).toFixed(2);
+  }
+
+  updateBudgetHero();
+  renderRecentItems();
+  renderActiveItems();
+  renderCompletedItems();
+}
+
+/** Leave guest mode (data stays in localStorage for the next visit). */
+function exitGuestMode() {
+  guestMode = false;
+  try {
+    localStorage.removeItem(GUEST_SESSION_KEY);
+  } catch (e) {
+    console.error('Error clearing guest session:', e);
+  }
+  currentUser = null;
+  showLoginView();
+}
+
+
 /**
  * Handle a fetch response that came back 401 by forcing a re-login
  */
@@ -48,6 +138,12 @@ function handleUnauthorized() {
 // ==========================================================================
 
 async function loadBudget() {
+  if (guestMode) {
+    appData.maxBudget = loadGuestData().maxBudget;
+    appData.budgetLoaded = true;
+    appData.budgetLoadingError = null;
+    return true;
+  }
   try {
     const response = await fetch(`${API_BASE}/budget`);
     if (response.ok) {
@@ -71,6 +167,10 @@ async function loadBudget() {
 }
 
 async function loadItems() {
+  if (guestMode) {
+    appData.items = loadGuestData().items;
+    return;
+  }
   try {
     const response = await fetch(`${API_BASE}/items`);
     if (response.ok) {
@@ -83,6 +183,10 @@ async function loadItems() {
 }
 
 async function loadListItems() {
+  if (guestMode) {
+    appData.listItems = loadGuestData().listItems;
+    return;
+  }
   try {
     const response = await fetch(`${API_BASE}/list-items`);
     if (response.ok) {
@@ -112,6 +216,11 @@ function saveBudget(value) {
 
   updateBudgetHero();
 
+  if (guestMode) {
+    persistGuestData();
+    return;
+  }
+
   fetch(`${API_BASE}/budget`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
@@ -133,6 +242,11 @@ function saveItem(index, field, value) {
   updateBudgetHero();
 
   const item = appData.items[index];
+  if (guestMode) {
+    if (!item.id) item.id = nextGuestId();
+    persistGuestData();
+    return;
+  }
   if (item.id) {
     fetch(`${API_BASE}/items/${item.id}`, {
       method: 'PUT',
@@ -152,6 +266,11 @@ function saveItem(index, field, value) {
 }
 
 function deleteItem(id) {
+  if (guestMode) {
+    appData.items = appData.items.filter(item => item.id !== id);
+    persistGuestData();
+    return;
+  }
   fetch(`${API_BASE}/items/${id}`, {
     method: 'DELETE'
   }).catch(e => console.error('Error deleting item:', e));
@@ -159,6 +278,16 @@ function deleteItem(id) {
 
 function saveNewListItem(item) {
   const itemKey = item;
+
+  if (guestMode) {
+    if (!itemKey.id) itemKey.id = nextGuestId();
+    itemKey.saving = false;
+    persistGuestData();
+    renderActiveItems();
+    renderCompletedItems();
+    return;
+  }
+
   itemKey.saving = true;
   renderActiveItems();
 
@@ -184,6 +313,11 @@ function saveNewListItem(item) {
 function saveListItem(index, field, value) {
   appData.listItems[index][field] = value;
   const item = appData.listItems[index];
+  if (guestMode) {
+    if (!item.id) item.id = nextGuestId();
+    persistGuestData();
+    return;
+  }
   if (item.id) {
     fetch(`${API_BASE}/list-items/${item.id}`, {
       method: 'PUT',
@@ -194,18 +328,33 @@ function saveListItem(index, field, value) {
 }
 
 function deleteListItem(id) {
+  if (guestMode) {
+    appData.listItems = appData.listItems.filter(item => item.id !== id);
+    persistGuestData();
+    return;
+  }
   fetch(`${API_BASE}/list-items/${id}`, {
     method: 'DELETE'
   }).catch(e => console.error('Error deleting list item:', e));
 }
 
 function clearListItems() {
+  if (guestMode) {
+    appData.listItems = [];
+    persistGuestData();
+    return;
+  }
   fetch(`${API_BASE}/list-items`, {
     method: 'DELETE'
   }).catch(e => console.error('Error clearing list items:', e));
 }
 
 function clearItems() {
+  if (guestMode) {
+    appData.items = [];
+    persistGuestData();
+    return;
+  }
   fetch(`${API_BASE}/items`, {
     method: 'DELETE'
   }).catch(e => console.error('Error clearing items:', e));
@@ -220,6 +369,11 @@ function toggleListItemComplete(id) {
 
   renderActiveItems();
   renderCompletedItems();
+
+  if (guestMode) {
+    persistGuestData();
+    return;
+  }
 
   if (item.id) {
     fetch(`${API_BASE}/list-items/${item.id}`, {
@@ -248,6 +402,10 @@ async function login(username, password) {
 }
 
 async function logout() {
+  if (guestMode) {
+    exitGuestMode();
+    return;
+  }
   try {
     await fetch(`${API_BASE}/auth/logout`, { method: 'POST' });
   } catch (e) {
@@ -480,6 +638,7 @@ async function submitResetPassword(event) {
 
 function setupAuthEventListeners() {
   document.getElementById('login-form').addEventListener('submit', attemptLogin);
+  document.getElementById('continue-as-guest').addEventListener('click', enterGuestMode);
   document.getElementById('logout-btn').addEventListener('click', logout);
   document.getElementById('admin-panel-btn').addEventListener('click', openAdminPanel);
 
@@ -923,6 +1082,15 @@ function restoreListItem(snapshot, index) {
   renderActiveItems();
   renderCompletedItems();
 
+  if (guestMode) {
+    item.id = nextGuestId();
+    if (snapshot.completed) item.completed = true;
+    persistGuestData();
+    renderActiveItems();
+    renderCompletedItems();
+    return;
+  }
+
   fetch(`${API_BASE}/list-items`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -1334,6 +1502,11 @@ function toggleItemComplete(id) {
 
   renderRecentItems();
 
+  if (guestMode) {
+    persistGuestData();
+    return;
+  }
+
   fetch(`${API_BASE}/items/${id}`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
@@ -1612,6 +1785,14 @@ function setupEventListeners() {
 
 function saveNewItemToItems(item) {
   const itemKey = item;
+
+  if (guestMode) {
+    if (!itemKey.id) itemKey.id = nextGuestId();
+    itemKey.saving = false;
+    persistGuestData();
+    return;
+  }
+
   itemKey.saving = true;
 
   fetch(`${API_BASE}/items`, {
@@ -1725,6 +1906,17 @@ async function init() {
   setupEventListeners();
   setupAuthEventListeners();
 
+  // Resume a guest session from a previous visit (no account involved)
+  try {
+    if (localStorage.getItem(GUEST_SESSION_KEY) === 'true') {
+      await enterGuestMode();
+      console.log('The Fluid Ledger initialized (guest mode)');
+      return;
+    }
+  } catch (e) {
+    console.error('Error checking guest session:', e);
+  }
+
   // Check whether the visitor already has a valid session
   let me = null;
   try {
@@ -1771,6 +1963,20 @@ if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
     parseMultiLineItems,
     addListItems,
+    // Guest mode (issue #42)
+    isGuestMode,
+    nextGuestId,
+    loadGuestData,
+    persistGuestData,
+    enterGuestMode,
+    exitGuestMode,
+    logout,
+    saveNewListItem,
+    toggleListItemComplete,
+    deleteListItem,
+    clearListItems,
+    GUEST_SESSION_KEY,
+    GUEST_DATA_KEY,
     // Dense-rows layout (issue #33) — interaction logic kept pure/testable
     swipeAction,
     isListItemExpanded,
