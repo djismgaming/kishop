@@ -44,7 +44,7 @@ npm run test:run
 | Database Unit | 36 | CRUD operations, calculations |
 | API Integration | 26 | All 14 API endpoints |
 
-### Frontend (20 tests)
+### Frontend (58 tests)
 
 | Category | Tests | Description |
 |----------|-------|-------------|
@@ -52,6 +52,8 @@ npm run test:run
 | Validation | 5 | Budget, items, percentages |
 | Position Management | 2 | Ordering, reordering |
 | Field Validation | 3 | Quantities, names |
+| Multi-line entry | 20+ | Line parsing, quick-add wiring |
+| Dense rows (issue #33) | 22 | Swipe decisions, expanded-state tracking, undo bookkeeping, row markup |
 
 ## Test Files
 
@@ -68,12 +70,62 @@ kishop/
 ├── frontend/
 │   └── tests/
 │       └── unit/
-│           └── app.test.js
+│           ├── app.test.js
+│           ├── multi-line-entry.test.js
+│           └── dense-rows.test.js
 ├── tests/
 │   └── setup.js
 ├── package.json
 └── vitest.config.js
 ```
+
+## Manual Checks
+
+### Dense-rows shopping list (issue #33, Option A)
+
+The phone layout (≤ 600px) renders each item as a single ~56px row: checkbox,
+name with ellipsis, `×N` qty badge, faint edit glyph, 1px separators, no card
+chrome. Desktop (≥ 600px) keeps the original card layout — verify both.
+
+Run the app locally (see `README.md` / `docker compose up`), then check at a
+**390×844 viewport** (DevTools device mode, iPhone 12/13/14):
+
+- [ ] **Density:** ~7 active items are visible without scrolling (was ~3.5 with
+      the old 133px cards). Seed at least 8 items.
+- [ ] **Row anatomy:** each row shows checkbox, name (long names ellipsize,
+      e.g. "Chicken thighs family pack"), `×N` badge, faint edit glyph; rows
+      are separated by 1px lines with no card borders/shadows.
+- [ ] **Tap-to-expand:** tapping a row (or the edit glyph) expands an inline
+      panel with the name input (focused, cursor at end), qty stepper, and
+      delete button. Tapping the row again collapses it. `Escape` in the name
+      input collapses and returns focus to the row.
+- [ ] **Editing survives re-render:** type part of a name in the expanded
+      panel, then trigger a mutation elsewhere (e.g. qty + on another item,
+      or complete an item). The panel stays open, the draft text is intact,
+      and focus/cursor are preserved.
+- [ ] **Qty + delete in panel:** stepper buttons and delete work; deleting
+      from the panel shows the undo snackbar.
+- [ ] **Swipe-left delete:** swiping a row left past ~72px reveals the red
+      delete layer and deletes on release, with an **Undo** snackbar (~5s).
+      Tapping Undo restores the item. A short swipe or a vertical drag snaps
+      back / scrolls without deleting.
+- [ ] **Long-press delete:** holding a row ~500ms deletes it with the same
+      undo snackbar. Long-press while scrolling does not trigger.
+- [ ] **Checkbox stays one-tap:** tapping the checkbox completes/un-completes
+      without expanding the panel; completed rows move to the Completed
+      section, dimmed with a line-through name.
+- [ ] **Keyboard / a11y fallbacks:** rows are reachable with Tab (the summary
+      is a real button with `aria-expanded`); Enter/Space toggles the panel;
+      all panel controls (name input, −/+, delete) are keyboard reachable;
+      focus outlines are visible. No gesture is required to delete.
+- [ ] **Touch targets:** every interactive control is ≥ 32px visually with a
+      ≥ 44px effective hit area (checkbox column, qty buttons, delete button,
+      full-row summary).
+- [ ] **Dark theme + high contrast:** rows read correctly in dark mode; in
+      `prefers-contrast: high` the separators remain visible (no doubled
+      borders).
+- [ ] **Desktop unchanged:** at ≥ 600px (e.g. 1280px) the list still renders
+      the original cards with inline qty/delete and no summary rows.
 
 ## CI/CD Integration
 
