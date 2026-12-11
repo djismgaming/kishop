@@ -826,6 +826,10 @@ function setPendingUndo(onUndo, timer) {
 function takePendingUndo() {
   const entry = pendingUndo;
   pendingUndo = null;
+  // Clear the auto-hide timer too: leaving it armed lets a previous delete's
+  // expiry fire later and hide a subsequent delete's snackbar early
+  // (PR #41 review, bug 2).
+  if (entry && entry.timer != null) clearTimeout(entry.timer);
   return entry;
 }
 
@@ -1063,8 +1067,12 @@ function createListItemElement(item, index) {
 
   // Tap (or Enter/Space, it's a button) toggles the inline edit panel. The
   // class/aria state is applied in place — no re-render, so no flicker.
-  summaryBtn.addEventListener('click', () => {
-    if (Date.now() - lastRowGestureEnd < ROW_GESTURE_CLICK_GUARD_MS) {
+  summaryBtn.addEventListener('click', (e) => {
+    // Only swallow the trailing click of a pointer-driven swipe/long-press
+    // (those clicks have detail >= 1). Keyboard activation fires a click with
+    // detail 0 and must never be guarded, so Enter on a focused row summary
+    // right after a gesture delete elsewhere still toggles the panel.
+    if (e.detail > 0 && Date.now() - lastRowGestureEnd < ROW_GESTURE_CLICK_GUARD_MS) {
       return; // trailing click of a swipe/long-press, not a real tap
     }
     const nowExpanded = setListItemExpanded(item, !isListItemExpanded(item));
@@ -1152,7 +1160,11 @@ function createListItemElement(item, index) {
  */
 function attachRowGestures(cardEl, item) {
   const rowEl = cardEl.querySelector('.list-item-row');
-  if (!rowEl || !isDenseRowsLayout()) return;
+  if (!rowEl) return;
+  // Gestures are attached in every layout; density is re-checked when a
+  // gesture starts (pointerdown), so resizing into phone width after a render
+  // doesn't leave rows gesture-less until the next re-render (PR #41 review).
+  // On desktop the listener is inert: pointerdown bails on the density check.
 
   let pointerId = null;
   let startX = 0;
@@ -1180,8 +1192,18 @@ function attachRowGestures(cardEl, item) {
   };
 
   rowEl.addEventListener('pointerdown', (e) => {
+    if (!isDenseRowsLayout()) return; // desktop: rows are plain cards
     if (e.button !== undefined && e.button !== 0) return;
     if (e.target.closest('.col-check')) return; // checkbox keeps its native tap target
+    // Only the summary/row is the gesture surface. The expanded panel's
+    // controls (name input, qty stepper, delete) live inside the card and
+    // must not start swipe/long-press gestures — long-pressing the name input
+    // for text selection used to delete the item, and a horizontal drag over
+    // the qty stepper used to commit to the swipe axis and delete on release
+    // (PR #41 review, bug 1). The summary button is the only button that
+    // stays a gesture surface.
+    if (e.target.closest('.list-item-card__content, .list-item-card__actions, input, select, textarea')) return;
+    if (e.target.closest('button') && !e.target.closest('.list-item-row__summary')) return;
     pointerId = e.pointerId;
     startX = e.clientX;
     startY = e.clientY;
@@ -1757,7 +1779,12 @@ if (typeof module !== 'undefined' && module.exports) {
     setPendingUndo,
     takePendingUndo,
     clearPendingUndo,
+    showUndoSnackbar,
+    hideUndoSnackbar,
     createListItemElement,
+    captureShoppingListFocus,
+    restoreShoppingListFocus,
+    appData,
     LONG_PRESS_MS,
     UNDO_TIMEOUT_MS
   };
