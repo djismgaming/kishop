@@ -1,4 +1,4 @@
-FROM node:22.23.2-alpine3.24 AS backend-builder
+FROM node:22.24.0-alpine3.25 AS backend-builder
 
 WORKDIR /app
 
@@ -7,7 +7,7 @@ RUN npm ci --omit=dev
 
 COPY backend/*.js ./
 
-FROM node:22.23.2-alpine3.24
+FROM node:22.24.0-alpine3.25
 
 WORKDIR /app
 
