@@ -132,7 +132,15 @@
           </div>
           <div class="rapid-entry__field">
             <label class="rapid-entry__label" for="rapid-quantity">Quantity</label>
-            <input type="number" id="rapid-quantity" class="rapid-entry__input" placeholder="1" step="1" inputmode="numeric">
+            <div class="rapid-entry__qty-controls">
+              <button type="button" class="rapid-entry__qty-btn" id="rapid-qty-decrease" aria-label="Decrease quantity">
+                <span class="material-symbols-outlined" aria-hidden="true">remove</span>
+              </button>
+              <input type="number" id="rapid-quantity" class="rapid-entry__qty-input" value="1" step="1" inputmode="numeric">
+              <button type="button" class="rapid-entry__qty-btn" id="rapid-qty-increase" aria-label="Increase quantity">
+                <span class="material-symbols-outlined" aria-hidden="true">add</span>
+              </button>
+            </div>
           </div>
           <button class="rapid-entry__submit" id="rapid-add-btn">
             <span class="material-symbols-outlined material-symbols-outlined--filled">add_circle</span>
