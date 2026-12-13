@@ -1690,8 +1690,54 @@ function setupEventListeners() {
   const rapidPrice = document.getElementById('rapid-price');
   const rapidQuantity = document.getElementById('rapid-quantity');
   const rapidAddBtn = document.getElementById('rapid-add-btn');
+  const rapidQtyDecreaseBtn = document.getElementById('rapid-qty-decrease');
+  const rapidQtyIncreaseBtn = document.getElementById('rapid-qty-increase');
 
   if (rapidPrice && rapidQuantity && rapidAddBtn) {
+    // Quantity stepper (issue #34): +/- buttons around the typed value, so
+    // the common case needs no keyboard. The floor is always 1 — a 0-qty
+    // item would silently vanish from the budget math — so at 1 the minus
+    // button is dimmed (aria-disabled) and clicking it does nothing.
+    const clampRapidQuantity = (raw) => {
+      const n = Math.round(parseFloat(raw));
+      return Number.isFinite(n) && n >= 1 ? n : 1;
+    };
+    const updateRapidQtyState = () => {
+      if (rapidQtyDecreaseBtn) {
+        rapidQtyDecreaseBtn.setAttribute('aria-disabled', String(clampRapidQuantity(rapidQuantity.value) <= 1));
+      }
+    };
+
+    if (rapidQtyDecreaseBtn) {
+      rapidQtyDecreaseBtn.addEventListener('click', () => {
+        if (clampRapidQuantity(rapidQuantity.value) <= 1) return; // inert at the floor
+        rapidQuantity.value = String(clampRapidQuantity(rapidQuantity.value) - 1);
+        updateRapidQtyState();
+      });
+    }
+
+    if (rapidQtyIncreaseBtn) {
+      rapidQtyIncreaseBtn.addEventListener('click', () => {
+        rapidQuantity.value = String(clampRapidQuantity(rapidQuantity.value) + 1);
+        updateRapidQtyState();
+      });
+    }
+
+    // Typing stays the secondary path: clamp empty/0/negative and non-integer
+    // values to an integer >= 1 on blur or Enter.
+    rapidQuantity.addEventListener('blur', () => {
+      rapidQuantity.value = String(clampRapidQuantity(rapidQuantity.value));
+      updateRapidQtyState();
+    });
+    rapidQuantity.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        rapidQuantity.value = String(clampRapidQuantity(rapidQuantity.value));
+        updateRapidQtyState();
+      }
+    });
+    rapidQuantity.addEventListener('input', updateRapidQtyState);
+    updateRapidQtyState(); // initial state: minus dimmed at the default 1
+
     rapidPrice.addEventListener('input', () => {
       if (budgetDebounceTimer) clearTimeout(budgetDebounceTimer);
       budgetDebounceTimer = setTimeout(() => {
@@ -1711,9 +1757,11 @@ function setupEventListeners() {
         updateBudgetHero();
         saveNewItemToItems(item);
 
-        // Clear inputs
+        // Clear inputs; the quantity reset lands on a visible 1 with the
+        // minus button dimmed again.
         rapidPrice.value = '';
         rapidQuantity.value = '1';
+        updateRapidQtyState();
         rapidPrice.focus();
       }
     });
@@ -1990,6 +2038,8 @@ if (typeof module !== 'undefined' && module.exports) {
     createListItemElement,
     captureShoppingListFocus,
     restoreShoppingListFocus,
+    // Rapid-entry quantity stepper (issue #34) — listener wiring for tests
+    setupEventListeners,
     appData,
     LONG_PRESS_MS,
     UNDO_TIMEOUT_MS

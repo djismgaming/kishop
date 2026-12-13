@@ -1209,6 +1209,80 @@ h1, h2, h3, h4, h5, h6 {
   color: var(--surface-dim);
 }
 
+/* Quantity stepper (issue #34): mirrors the list-card pill stepper — round
+   +/- buttons around a borderless, centered value input. The value stays
+   typed (default 1); the buttons are the primary path. The minus button
+   dims and carries aria-disabled at the floor of 1. */
+.rapid-entry__qty-controls {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-2);
+  background: var(--surface-container);
+  border-radius: var(--radius-full);
+  padding: var(--spacing-1);
+}
+
+.rapid-entry__qty-btn {
+  width: 36px;
+  height: 36px;
+  min-width: 36px;
+  border: none;
+  background: var(--surface-container-highest);
+  color: var(--on-surface);
+  border-radius: var(--radius-full);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all var(--transition-fast);
+  -webkit-tap-highlight-color: transparent;
+}
+
+.rapid-entry__qty-btn:hover {
+  background: var(--primary);
+  color: var(--on-primary);
+}
+
+.rapid-entry__qty-btn:active {
+  transform: scale(0.9);
+}
+
+/* Floor of 1: dimmed and announced as disabled; the handler makes it inert. */
+.rapid-entry__qty-btn[aria-disabled='true'] {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.rapid-entry__qty-btn[aria-disabled='true']:hover {
+  background: var(--surface-container-highest);
+  color: var(--on-surface);
+}
+
+.rapid-entry__qty-input {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  background: transparent;
+  border: none;
+  font-family: var(--font-headline);
+  font-size: 2rem;
+  font-weight: 800;
+  color: var(--on-surface);
+  text-align: center;
+  outline: none;
+  padding: 0;
+}
+
+.rapid-entry__qty-input::-webkit-outer-spin-button,
+.rapid-entry__qty-input::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.rapid-entry__qty-input[type=number] {
+  -moz-appearance: textfield;
+}
+
 .rapid-entry__submit {
   grid-column: span 2;
   display: flex;
@@ -1350,6 +1424,10 @@ h1, h2, h3, h4, h5, h6 {
   }
 
   .rapid-entry__input {
+    font-size: 1.5rem;
+  }
+
+  .rapid-entry__qty-input {
     font-size: 1.5rem;
   }
 
@@ -1575,6 +1653,22 @@ h1, h2, h3, h4, h5, h6 {
 
   #active-items-list .list-item-card__qty-btn::after,
   #completed-items-list .list-item-card__qty-btn::after {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    width: 44px;
+    height: 44px;
+  }
+
+  /* Rapid-entry quantity stepper (issue #34): same invisible-extender
+     convention — 36px visual buttons, 44px effective hit area. */
+  .rapid-entry__qty-btn {
+    position: relative;
+  }
+
+  .rapid-entry__qty-btn::after {
     content: '';
     position: absolute;
     top: 50%;
