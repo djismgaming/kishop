@@ -2,6 +2,33 @@
 
 A mobile-first web app for managing shopping lists with tax-aware totals and tracking spending against a configurable budget.
 
+## Screenshots
+
+<p align="center">
+  <img src="docs/screenshots/budget-tracker-mobile.webp" alt="Budget Tracker view on mobile" width="32%">
+  &nbsp;
+  <img src="docs/screenshots/shopping-list-mobile.webp" alt="Shopping List view on mobile" width="32%">
+  &nbsp;
+  <img src="docs/screenshots/item-edit-mobile.webp" alt="Editing an item inline on mobile" width="32%">
+</p>
+<p align="center"><sub>Budget Tracker &middot; Shopping List &middot; Inline item editing</sub></p>
+
+<p align="center">
+  <img src="docs/screenshots/login-mobile.webp" alt="Sign in screen" width="32%">
+  &nbsp;
+  <img src="docs/screenshots/admin-panel-mobile.webp" alt="Admin Panel" width="32%">
+  &nbsp;
+  <img src="docs/screenshots/dark-mode-mobile.webp" alt="Budget Tracker in dark mode" width="32%">
+</p>
+<p align="center"><sub>Sign in &middot; Admin Panel &middot; Dark theme</sub></p>
+
+<p align="center">
+  <img src="docs/screenshots/budget-tracker-tablet.webp" alt="Budget Tracker in the wider tablet/desktop layout" width="49%">
+  &nbsp;
+  <img src="docs/screenshots/shopping-list-tablet.webp" alt="Shopping List in the wider tablet/desktop layout" width="49%">
+</p>
+<p align="center"><sub>Wider tablet/desktop layout</sub></p>
+
 ## Features
 
 - **Budget Management**: Set a maximum subtotal amount at the top with real-time progress tracking
