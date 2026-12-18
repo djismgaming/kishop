@@ -421,6 +421,7 @@ function showLoginView() {
   document.getElementById('shopping-list-view').classList.add('hidden');
   document.getElementById('admin-view').classList.add('hidden');
   document.getElementById('quick-add-bar').classList.add('hidden');
+  document.body.classList.remove('shopping-list-view');
   document.querySelector('.bottom-nav').style.display = 'none';
   document.getElementById('user-menu').style.display = 'none';
 
@@ -491,10 +492,16 @@ function switchAdminView(showAdmin) {
   const views = ['budget-tracker-view', 'shopping-list-view', 'admin-view'];
   views.forEach(id => document.getElementById(id).classList.add('hidden'));
   document.getElementById('quick-add-bar').classList.toggle('hidden', true);
+  const bottomNav = document.querySelector('.bottom-nav');
+  document.body.classList.remove('shopping-list-view');
   if (!showAdmin) {
+    if (bottomNav) bottomNav.style.display = '';
     switchView(appData.currentView || 'budget-tracker');
     return;
   }
+  // The admin panel is a sub-page: hide the main tabs (no unselected tab
+  // state) and rely on the Back button to return to the previous view.
+  if (bottomNav) bottomNav.style.display = 'none';
   document.getElementById('admin-view').classList.remove('hidden');
   document.querySelectorAll('.bottom-nav__item').forEach(item => {
     item.classList.remove('bottom-nav__item--active');
@@ -602,9 +609,24 @@ async function createUserFromForm(event) {
 }
 
 let resetPasswordTargetId = null;
+let resetPasswordReturnFocus = null;
+const MODAL_FOCUSABLE_SELECTOR = 'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])';
+
+function isResetPasswordDialogOpen() {
+  const overlay = document.getElementById('reset-password-overlay');
+  return !!overlay && !overlay.classList.contains('hidden');
+}
+
+function getResetPasswordFocusable() {
+  const overlay = document.getElementById('reset-password-overlay');
+  if (!overlay) return [];
+  return Array.from(overlay.querySelectorAll(MODAL_FOCUSABLE_SELECTOR))
+    .filter(el => !el.hidden && !el.closest('.hidden'));
+}
 
 function openResetPasswordDialog(user) {
   resetPasswordTargetId = user.id;
+  resetPasswordReturnFocus = document.activeElement;
   document.getElementById('reset-password-username').textContent = `Set a new password for "${user.username}"`;
   document.getElementById('reset-password-input').value = '';
   document.getElementById('reset-password-error').classList.add('hidden');
@@ -615,6 +637,37 @@ function openResetPasswordDialog(user) {
 function closeResetPasswordDialog() {
   document.getElementById('reset-password-overlay').classList.add('hidden');
   resetPasswordTargetId = null;
+  const returnTarget = resetPasswordReturnFocus;
+  resetPasswordReturnFocus = null;
+  if (returnTarget && typeof returnTarget.focus === 'function' && returnTarget.isConnected !== false) {
+    returnTarget.focus();
+  }
+}
+
+function handleResetPasswordKeydown(e) {
+  if (!isResetPasswordDialogOpen()) return;
+  if (e.key === 'Escape') {
+    e.preventDefault();
+    closeResetPasswordDialog();
+    return;
+  }
+  if (e.key !== 'Tab') return;
+
+  const focusable = getResetPasswordFocusable();
+  if (focusable.length === 0) return;
+  const first = focusable[0];
+  const last = focusable[focusable.length - 1];
+  const active = document.activeElement;
+
+  if (e.shiftKey) {
+    if (active === first || !focusable.includes(active)) {
+      e.preventDefault();
+      last.focus();
+    }
+  } else if (active === last || !focusable.includes(active)) {
+    e.preventDefault();
+    first.focus();
+  }
 }
 
 async function submitResetPassword(event) {
@@ -649,12 +702,13 @@ function setupAuthEventListeners() {
     }
   });
 
+  document.getElementById('admin-back-btn').addEventListener('click', () => switchAdminView(false));
   document.getElementById('admin-add-user-form').addEventListener('submit', createUserFromForm);
   document.getElementById('reset-password-form').addEventListener('submit', submitResetPassword);
   document.getElementById('reset-password-cancel').addEventListener('click', closeResetPasswordDialog);
-  document.getElementById('reset-password-overlay').addEventListener('click', (e) => {
-    if (e.target === e.currentTarget) closeResetPasswordDialog();
-  });
+  // A backdrop tap deliberately does NOT close the dialog: an accidental tap
+  // should not throw away a half-typed password. Cancel, Save or Escape close it.
+  document.addEventListener('keydown', handleResetPasswordKeydown);
 }
 
 // ==========================================================================
@@ -792,7 +846,7 @@ function createRecentItemElement(item, index) {
   const impact = getItemImpact(item.price);
 
   const div = document.createElement('div');
-  div.className = 'list-item-card fade-in';
+  div.className = 'list-item-card list-item-card--recent fade-in';
   div.dataset.index = index;
 
   const price = parseFloat(item.price) || 0;
@@ -816,10 +870,12 @@ function createRecentItemElement(item, index) {
           </button>
         </div>
         <span class="list-item-card__price-label">Price:</span>
-        <input type="number" class="list-item-card__price-input ${getPriceColorClass(impact)}" value="${price.toFixed(2)}" step="0.01" min="0"/>
-        <span class="list-item-card__separator">|</span>
-        <span class="list-item-card__subtotal-label">Subtotal:</span>
-        <span class="list-item-card__price ${getPriceColorClass(impact)}">${formatCurrency(subtotal)}</span>
+        <input type="number" class="list-item-card__price-input ${getPriceColorClass(impact)}" value="${price.toFixed(2)}" step="0.01" min="0" aria-label="Price for item ${index + 1}"/>
+        <span class="list-item-card__separator" aria-hidden="true">|</span>
+        <span class="list-item-card__subtotal">
+          <span class="list-item-card__subtotal-label">Subtotal:</span>
+          <span class="list-item-card__price ${getPriceColorClass(impact)}">${formatCurrency(subtotal)}</span>
+        </span>
       </div>
     </div>
     <button class="list-item-card__delete" aria-label="Delete item">
@@ -872,8 +928,26 @@ function createRecentItemElement(item, index) {
 
 function renderRecentItems() {
   const container = document.getElementById('recent-items-list');
-  
-  if (appData.items.length === 0) {
+  const clearRecentBtn = document.getElementById('clear-recent-btn');
+  const summaryEl = document.getElementById('recent-items-summary');
+  const totalCount = appData.items.length;
+
+  if (clearRecentBtn) {
+    clearRecentBtn.textContent = totalCount > 0
+      ? `Clear all ${totalCount} item${totalCount === 1 ? '' : 's'}`
+      : 'Clear all';
+  }
+  if (summaryEl) {
+    if (totalCount > 5) {
+      summaryEl.textContent = `Showing the 5 most recent of ${totalCount} items`;
+      summaryEl.classList.remove('hidden');
+    } else {
+      summaryEl.textContent = '';
+      summaryEl.classList.add('hidden');
+    }
+  }
+
+  if (totalCount === 0) {
     container.innerHTML = `
       <div class="empty-state" style="text-align: center; padding: 40px 20px; color: var(--on-surface-variant);">
         <div style="font-size: 48px; margin-bottom: 16px;">🛒</div>
@@ -1193,9 +1267,9 @@ function createListItemElement(item, index) {
   div.innerHTML = `
     <div class="list-item-card__indicator ${getItemImpactClass(impact)}"></div>
     <div class="list-item-row">
-      <div class="col-check">
+      <label class="col-check">
         <input type="checkbox" class="list-item-card__checkbox" aria-label="Toggle complete" ${item.completed ? 'checked' : ''}>
-      </div>
+      </label>
       <button type="button" class="list-item-row__summary" aria-expanded="${expanded}">
         <span class="list-item-row__name">${escapeHTML(name)}</span>
         <span class="list-item-row__qty" aria-hidden="true">×${quantity}</span>
@@ -1216,9 +1290,15 @@ function createListItemElement(item, index) {
             <span class="material-symbols-outlined">add</span>
           </button>
         </div>
-        <button class="list-item-card__delete" aria-label="Delete item" ${item.completed ? 'disabled' : ''}>
-          <span class="material-symbols-outlined">delete</span>
-        </button>
+        <div class="list-item-card__actions-end">
+          <button type="button" class="list-item-card__done" aria-label="Done editing">
+            <span class="material-symbols-outlined" aria-hidden="true">check</span>
+            <span>Done</span>
+          </button>
+          <button class="list-item-card__delete" aria-label="Delete item">
+            <span class="material-symbols-outlined">delete</span>
+          </button>
+        </div>
       </div>
     </div>
   `;
@@ -1234,7 +1314,9 @@ function createListItemElement(item, index) {
   const summaryName = div.querySelector('.list-item-row__name');
 
   // Tap (or Enter/Space, it's a button) toggles the inline edit panel. The
-  // class/aria state is applied in place — no re-render, so no flicker.
+  // class/aria state is applied in place — no re-render, so no flicker. We
+  // deliberately do NOT focus the name input: on phones that pops the
+  // keyboard even when the user only wants the qty/delete controls.
   summaryBtn.addEventListener('click', (e) => {
     // Only swallow the trailing click of a pointer-driven swipe/long-press
     // (those clicks have detail >= 1). Keyboard activation fires a click with
@@ -1247,11 +1329,19 @@ function createListItemElement(item, index) {
     div.classList.toggle('list-item-card--expanded', nowExpanded);
     summaryBtn.setAttribute('aria-expanded', String(nowExpanded));
     if (nowExpanded && isDenseRowsLayout()) {
-      nameInput.focus();
-      const end = nameInput.value.length;
-      if (nameInput.setSelectionRange) nameInput.setSelectionRange(end, end);
+      scheduleEnsureExpandedCardVisible(div);
     }
   });
+
+  const doneBtn = div.querySelector('.list-item-card__done');
+  if (doneBtn) {
+    doneBtn.addEventListener('click', () => {
+      setListItemExpanded(item, false);
+      div.classList.remove('list-item-card--expanded');
+      summaryBtn.setAttribute('aria-expanded', 'false');
+      summaryBtn.focus();
+    });
+  }
 
   // Keep the draft on the item as the user types: if any other mutation
   // triggers a full re-render mid-edit, the rebuilt input comes back with
@@ -1438,6 +1528,65 @@ function attachRowGestures(cardEl, item) {
   rowEl.addEventListener('pointercancel', endGesture);
 }
 
+/**
+ * Keep the expanded panel's controls visible above the fixed Quick Add bar /
+ * bottom nav (and inside the visual viewport when a mobile keyboard is open).
+ * @param {HTMLElement} card - the expanded .list-item-card
+ */
+function ensureExpandedCardVisible(card) {
+  if (!card || !card.isConnected) return;
+  if (typeof window === 'undefined' || typeof window.getComputedStyle !== 'function') return;
+  const viewportHeight = typeof window.innerHeight === 'number' ? window.innerHeight : 0;
+  if (!viewportHeight) return;
+
+  const target = card.querySelector('.list-item-card__actions') || card;
+  const rect = target.getBoundingClientRect();
+  const topBar = document.querySelector('.top-app-bar');
+  const topBarBottom = topBar ? topBar.getBoundingClientRect().bottom : 0;
+  const topLimit = topBarBottom + 8;
+
+  let bottomLimit = viewportHeight;
+  if (window.visualViewport && typeof window.visualViewport.height === 'number') {
+    bottomLimit = Math.min(bottomLimit, window.visualViewport.height + (window.visualViewport.offsetTop || 0));
+  }
+
+  const nav = document.querySelector('.bottom-nav');
+  if (nav && nav.style.display !== 'none') {
+    const navRect = nav.getBoundingClientRect();
+    if (navRect.height > 0 && navRect.top > topLimit) {
+      bottomLimit = Math.min(bottomLimit, navRect.top);
+    }
+  }
+  const quickAdd = document.getElementById('quick-add-bar');
+  if (quickAdd && !quickAdd.classList.contains('hidden')) {
+    const barRect = quickAdd.getBoundingClientRect();
+    // Only avoid the bar when it is actually inside the visible viewport;
+    // with a keyboard open it may sit below visualViewport.
+    if (barRect.height > 0 && barRect.top > topLimit && barRect.top < bottomLimit) {
+      bottomLimit = Math.min(bottomLimit, barRect.top - 8);
+    }
+  }
+
+  let delta = 0;
+  if (rect.bottom > bottomLimit) {
+    delta = rect.bottom - bottomLimit + 8;
+  } else if (rect.top < topLimit) {
+    delta = rect.top - topLimit - 8;
+  }
+  if (delta !== 0 && typeof window.scrollBy === 'function') {
+    window.scrollBy(0, delta);
+  }
+}
+
+function scheduleEnsureExpandedCardVisible(card) {
+  const run = () => ensureExpandedCardVisible(card);
+  if (typeof requestAnimationFrame === 'function') {
+    requestAnimationFrame(() => requestAnimationFrame(run));
+  } else {
+    setTimeout(run, 0);
+  }
+}
+
 function renderActiveItems() {
   const container = document.getElementById('active-items-list');
   const active = appData.listItems.filter(item => !item.completed);
@@ -1579,6 +1728,10 @@ function switchView(viewName) {
   }
 
   const navItems = document.querySelectorAll('.bottom-nav__item');
+
+  // Extra bottom padding is only needed while the fixed Quick Add bar is
+  // visible (shopping list) so the bar never covers the last row/controls.
+  document.body.classList.toggle('shopping-list-view', viewName === 'shopping-list');
 
   if (viewName === 'budget-tracker') {
     budgetView.classList.remove('hidden');
@@ -1805,7 +1958,9 @@ function setupEventListeners() {
   // Clear Recent Button
   if (clearRecentBtn) {
     clearRecentBtn.addEventListener('click', () => {
-      if (confirm('Clear all recent items?')) {
+      const count = appData.items.length;
+      const label = `Clear all ${count} recent item${count === 1 ? '' : 's'}?`;
+      if (confirm(label)) {
         appData.items = [];
         clearItems();
         renderRecentItems();
@@ -1829,6 +1984,19 @@ function setupEventListeners() {
 
   // Filter Chips
   setupFilterChips();
+
+  // Keep the expanded row's qty/delete controls reachable when the visual
+  // viewport shrinks (mobile keyboard) or the window is resized.
+  const handleViewportResize = () => {
+    const expanded = document.querySelector('.list-item-card--expanded');
+    if (expanded) ensureExpandedCardVisible(expanded);
+  };
+  if (window.visualViewport && typeof window.visualViewport.addEventListener === 'function') {
+    window.visualViewport.addEventListener('resize', handleViewportResize);
+  }
+  if (typeof window.addEventListener === 'function') {
+    window.addEventListener('resize', handleViewportResize);
+  }
 }
 
 function saveNewItemToItems(item) {
@@ -2038,6 +2206,13 @@ if (typeof module !== 'undefined' && module.exports) {
     createListItemElement,
     captureShoppingListFocus,
     restoreShoppingListFocus,
+    ensureExpandedCardVisible,
+    renderRecentItems,
+    // Admin panel / reset-password modal (mobile usability fixes)
+    isResetPasswordDialogOpen,
+    openResetPasswordDialog,
+    closeResetPasswordDialog,
+    handleResetPasswordKeydown,
     // Rapid-entry quantity stepper (issue #34) — listener wiring for tests
     setupEventListeners,
     appData,

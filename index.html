@@ -11,7 +11,7 @@
       document.documentElement.setAttribute('data-theme', theme || 'light');
     })();
   </script>
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="theme-color" content="#006e1c">
@@ -23,7 +23,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=Public+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet">
 
-  <link rel="stylesheet" href="styles.css?v=7">
+  <link rel="stylesheet" href="styles.css?v=8">
   <link rel="icon" type="image/png" href="favicon.png">
   <link rel="icon" type="image/svg+xml" href="icon.svg">
   <link rel="manifest" href="manifest.json">
@@ -38,8 +38,8 @@
         <span class="material-symbols-outlined top-app-bar__icon">account_balance_wallet</span>
         <span>KiShop</span>
       </div>
-      <div style="display: flex; align-items: center; gap: 12px;">
-        <button class="theme-toggle" id="theme-toggle" aria-label="Toggle dark/light theme" style="background: none; border: none; cursor: pointer; padding: 8px; border-radius: 50%; display: flex; align-items: center; justify-content: center; transition: background 0.2s; color: var(--on-surface);">
+      <div class="top-app-bar__actions">
+        <button class="theme-toggle" id="theme-toggle" aria-label="Toggle dark/light theme">
           <span class="material-symbols-outlined" id="theme-icon">dark_mode</span>
         </button>
         <div class="user-menu" id="user-menu" style="display: none;">
@@ -62,7 +62,7 @@
     </header>
 
     <!-- Main Content -->
-    <main class="main-content" style="padding-top: 80px;">
+    <main class="main-content">
 
       <!-- Login View -->
       <section id="login-view" class="hidden">
@@ -152,8 +152,9 @@
         <section class="shopping-list-section">
           <div class="shopping-list__section-header">
             <h2 class="shopping-list__section-title">Recent Items</h2>
-            <button class="label-sm" style="background: none; border: none; color: var(--primary); cursor: pointer;" id="clear-recent-btn">Clear All</button>
+            <button type="button" class="link-button" id="clear-recent-btn">Clear All</button>
           </div>
+          <p class="recent-items__summary hidden" id="recent-items-summary"></p>
           <div id="recent-items-list" class="shopping-list">
             <!-- Items will be rendered here -->
           </div>
@@ -162,6 +163,13 @@
 
       <!-- Admin Panel View -->
       <section id="admin-view" class="hidden">
+        <div class="page-header">
+          <button type="button" class="page-header__back" id="admin-back-btn" aria-label="Back to app">
+            <span class="material-symbols-outlined" aria-hidden="true">arrow_back</span>
+            <span>Back</span>
+          </button>
+          <h1 class="page-header__title">Admin Panel</h1>
+        </div>
         <section class="shopping-list-section mb-6">
           <div class="shopping-list__section-header">
             <h2 class="shopping-list__section-title">Add User</h2>
@@ -208,14 +216,15 @@
           <button class="filter-chip" data-sort="az">A-Z</button>
           <button class="filter-chip" data-sort="quantity">By Quantity</button>
         </section>
+        <p class="list-hint">Tap a row to edit. Swipe left or press and hold to delete.</p>
 
         <!-- Essential Supplies List -->
         <section class="shopping-list-section">
           <div class="shopping-list__section-header">
             <h2 class="shopping-list__section-title">Essential Supplies</h2>
-            <div style="display: flex; align-items: center; gap: 12px;">
+            <div class="shopping-list__section-actions">
               <span class="shopping-list__section-count" id="active-count">0 ITEMS</span>
-              <button class="label-sm" style="background: none; border: none; color: var(--primary); cursor: pointer;" id="clear-list-btn">Clear All</button>
+              <button type="button" class="link-button" id="clear-list-btn">Clear All</button>
             </div>
           </div>
           <div id="active-items-list" class="shopping-list">
@@ -237,8 +246,8 @@
 
     <!-- Reset Password Dialog -->
     <div class="modal-overlay hidden" id="reset-password-overlay">
-      <div class="modal">
-        <h2 class="modal__title">Reset Password</h2>
+      <div class="modal" role="dialog" aria-modal="true" aria-labelledby="reset-password-title">
+        <h2 class="modal__title" id="reset-password-title">Reset Password</h2>
         <p class="modal__subtitle" id="reset-password-username"></p>
         <form id="reset-password-form">
           <div class="login-card__field">
@@ -275,6 +284,6 @@
     </nav>
   </div>
 
-  <script src="app.js?v=7"></script>
+  <script src="app.js?v=8"></script>
 </body>
 </html>
