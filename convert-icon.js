@@ -19,22 +19,22 @@ const sizes = [
 async function generateIcons() {
   for (const { size, name } of sizes) {
     try {
-      await sharp('icon.svg')
+      await sharp('icons/icon.svg')
         .resize(size, size)
         .png()
-        .toFile(name);
-      console.log(`✓ Created ${name} (${size}x${size})`);
+        .toFile(`icons/${name}`);
+      console.log(`✓ Created icons/${name} (${size}x${size})`);
     } catch (err) {
       console.error(`✗ Error creating ${name}:`, err.message);
     }
   }
 
   try {
-    await sharp('icon.svg')
-      .resize(32, 32)
-      .png()
-      .toFile('favicon.png');
-    console.log('✓ Created favicon.png (32x32)');
+      await sharp('icons/icon.svg')
+        .resize(32, 32)
+        .png()
+        .toFile('icons/favicon.png');
+      console.log('✓ Created icons/favicon.png (32x32)');
   } catch (err) {
     console.error('✗ Error creating favicon.png:', err.message);
   }

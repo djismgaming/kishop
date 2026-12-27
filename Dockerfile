@@ -27,8 +27,7 @@ COPY index.html /usr/share/nginx/html/
 COPY styles.css /usr/share/nginx/html/
 COPY app.js /usr/share/nginx/html/
 COPY manifest.json /usr/share/nginx/html/
-COPY icon.svg /usr/share/nginx/html/
-COPY *.png /usr/share/nginx/html/
+COPY icons/ /usr/share/nginx/html/icons/
 
 RUN touch /usr/share/nginx/html/.gitkeep
 
