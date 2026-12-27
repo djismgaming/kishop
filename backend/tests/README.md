@@ -44,17 +44,26 @@ Tests all API endpoints:
 
 | Endpoint | Method | Description |
 |----------|--------|-------------|
+| `/api/auth/login` | POST | Sign in |
+| `/api/auth/logout` | POST | Sign out |
+| `/api/auth/me` | GET | Current session user |
+| `/api/users` | GET | List users (admin) |
+| `/api/users` | POST | Create user (admin) |
+| `/api/users/:id/password` | PUT | Reset a user's password (admin) |
+| `/api/users/:id` | DELETE | Delete a user (admin) |
 | `/api/budget` | GET | Get budget |
 | `/api/budget` | PUT | Update budget |
-| `/api/items` | GET | Get all items |
-| `/api/items` | POST | Add new item |
-| `/api/items` | PUT | Bulk update items |
+| `/api/items` | GET | Get all budget items |
+| `/api/items` | POST | Add budget item |
+| `/api/items` | PUT | Bulk update budget items |
+| `/api/items` | DELETE | Bulk delete budget items |
 | `/api/items/position` | PUT | Update positions |
-| `/api/items/:id` | PUT | Update single item |
-| `/api/items/:id` | DELETE | Delete item |
-| `/api/list-items` | GET | Get list items |
+| `/api/items/:id` | PUT | Update single budget item |
+| `/api/items/:id` | DELETE | Delete budget item |
+| `/api/list-items` | GET | Get shopping list items |
 | `/api/list-items` | POST | Add list item |
 | `/api/list-items` | PUT | Bulk update list items |
+| `/api/list-items` | DELETE | Bulk delete list items |
 | `/api/list-items/:id` | PUT | Update list item |
 | `/api/list-items/:id` | DELETE | Delete list item |
 

@@ -44,6 +44,7 @@ A mobile-first web app for managing shopping lists with tax-aware totals and tra
 - **Visual Warnings**: Progress bar changes color when approaching budget (orange at 75%, red at 100%)
 - **Persistent Data**: All data saved to a SQLite database via the backend API
 - **User Accounts**: Each user has their own budget, budget items and shopping list
+- **Guest Mode**: Try the app without an account — guests keep their data in the browser's localStorage instead of the server
 - **Admin Panel**: Admins can create users (regular or admin), reset passwords, and delete users
 - **Auto-add Rows**: New rows are added automatically; Enter key navigation supported
 
@@ -67,6 +68,7 @@ A mobile-first web app for managing shopping lists with tax-aware totals and tra
 ## User Accounts & Authentication
 
 - The app requires signing in; all data is scoped to the logged-in user
+- **Guest mode**: click **Continue as Guest** on the sign-in screen to use the app without an account; guest data is stored in the browser's localStorage and is never sent to the server
 - On first run a default admin account is created: username `admin`, password `kishop` — **change this immediately** via the Admin Panel
 - Admins can open the **Admin Panel** from the avatar menu in the top bar to:
   - Create new users (with a password and `user`/`admin` role)

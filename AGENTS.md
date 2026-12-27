@@ -4,6 +4,6 @@ KiShop is a mobile-first shopping list web app with vanilla HTML/CSS/JavaScript 
 
 **Docker Deployment:**
 ```bash
-docker compose up -d    # Start backend and frontend
+docker compose up -d    # Start the app (single container: nginx serving the frontend + Node backend)
 docker compose down     # Stop and remove containers
 ```

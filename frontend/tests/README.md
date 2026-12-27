@@ -7,7 +7,12 @@ This directory contains tests for the KiShop frontend JavaScript.
 ```
 frontend/tests/
 └── unit/
-    └── app.test.js        # Frontend logic tests
+    ├── app.test.js                    # Core logic: totals, budget, positions, validation
+    ├── dense-rows.test.js             # Dense shopping-list rows: swipes, expand state, undo
+    ├── guest-mode.test.js             # Guest mode: localStorage data layer, no API calls
+    ├── mobile-fixes.test.js           # Viewport/responsive guards, row markup, modal focus
+    ├── multi-line-entry.test.js       # Quick-add multi-line parsing and wiring
+    └── rapid-entry-qty-stepper.test.js # Rapid-entry quantity stepper (issue #34)
 ```
 
 ## Running Tests
@@ -25,8 +30,9 @@ npm run test:coverage
 
 ## Test Coverage
 
-### Current Tests (`app.test.js`)
+### `app.test.js` (24 tests)
 
+- **Currency formatting**: `formatCurrency` output
 - **Tax Calculations**: Verify 11.5% tax rate application
 - **Subtotal Calculation**: Quantity × Price
 - **Grand Total**: Subtotal + Tax
@@ -34,28 +40,15 @@ npm run test:coverage
 - **Budget Percentage**: Warning (75%) and danger (100%) thresholds
 - **Position Management**: Sequential positioning, reordering
 - **Item Field Validation**: Quantity/price parsing, name sanitization
+- **View Persistence**: Active view saved/restored
 
-### Test Categories
+### Feature suites
 
-1. **Calculation Logic**
-   - Subtotal calculation (quantity × price)
-   - Tax calculation (11.5% fixed rate)
-   - Total with tax display
-   - Budget comparison warnings
-
-2. **Budget Validation**
-   - Valid budget values (positive numbers)
-   - Invalid budget values (NaN, negative)
-   - Zero budget handling
-   - Percentage calculations
-
-3. **Position Management**
-   - Sequential position assignment
-   - Item reordering
-
-4. **Item Field Validation**
-   - Quantity validation (positive values)
-   - Name sanitization (trimming, null handling)
+- **`dense-rows.test.js` (43)** — swipe action decisions, expanded-state tracking, undo bookkeeping, dense-row markup, gesture surface exclusions (PR #41), focus capture/restore
+- **`guest-mode.test.js` (12)** — guest ID generation, guest data layer, entering/leaving guest mode, guarantee that guest operations never call the API, account mode unchanged
+- **`mobile-fixes.test.js` (17)** — viewport meta and responsive CSS guards, completed-item row markup and expansion, Recent Items copy, Reset Password modal focus handling
+- **`multi-line-entry.test.js` (12)** — `parseMultiLineItems` line parsing, quick-add multi-line wiring
+- **`rapid-entry-qty-stepper.test.js` (12)** — rapid-entry quantity stepper markup and behavior (issue #34)
 
 ## Adding Tests
 
