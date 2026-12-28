@@ -37,23 +37,23 @@ npm run test:run
 
 ## Test Coverage
 
-### Backend (62 tests)
+### Backend (61 tests)
 
 | Category | Tests | Description |
 |----------|-------|-------------|
-| Database Unit | 36 | CRUD operations, calculations |
-| API Integration | 26 | All 14 API endpoints |
+| Database Unit | 33 | CRUD operations, calculations |
+| API Integration | 28 | Auth, user management, budget, items, list items (22 API routes) |
 
-### Frontend (58 tests)
+### Frontend (120 tests, 6 files)
 
-| Category | Tests | Description |
-|----------|-------|-------------|
-| Calculations | 6 | Tax, subtotal, totals |
-| Validation | 5 | Budget, items, percentages |
-| Position Management | 2 | Ordering, reordering |
-| Field Validation | 3 | Quantities, names |
-| Multi-line entry | 20+ | Line parsing, quick-add wiring |
-| Dense rows (issue #33) | 22 | Swipe decisions, expanded-state tracking, undo bookkeeping, row markup |
+| File | Tests | Description |
+|------|-------|-------------|
+| `app.test.js` | 24 | Currency formatting, totals/tax, budget validation, percentages, positions, field validation, view persistence |
+| `dense-rows.test.js` | 43 | Swipe decisions, expanded-state tracking, undo bookkeeping, dense-row markup, gesture exclusions, focus capture/restore |
+| `guest-mode.test.js` | 12 | Guest IDs, guest data layer, entering/leaving guest mode, no-API guarantee |
+| `mobile-fixes.test.js` | 17 | Viewport/responsive CSS guards, completed-row markup, Recent Items copy, Reset Password modal focus |
+| `multi-line-entry.test.js` | 12 | Multi-line parsing, quick-add wiring |
+| `rapid-entry-qty-stepper.test.js` | 12 | Rapid-entry quantity stepper markup and behavior (issue #34) |
 
 ## Test Files
 
@@ -71,8 +71,11 @@ kishop/
 │   └── tests/
 │       └── unit/
 │           ├── app.test.js
+│           ├── dense-rows.test.js
+│           ├── guest-mode.test.js
+│           ├── mobile-fixes.test.js
 │           ├── multi-line-entry.test.js
-│           └── dense-rows.test.js
+│           └── rapid-entry-qty-stepper.test.js
 ├── tests/
 │   └── setup.js
 ├── package.json
